@@ -3265,6 +3265,7 @@ async function initializeApplication(
               return new ScheduledAppReadError(
                 safeIntegrationFailure(cause, refused ? undefined : 2_000),
                 refused,
+                Boolean(transient),
               );
             };
             const failure = scheduledRead ? transientAppFailure(error) : undefined;

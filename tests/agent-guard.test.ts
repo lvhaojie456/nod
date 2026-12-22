@@ -4861,6 +4861,59 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
       if (end === 'final') assert.deepEqual(partial.replies, ['Synthetic briefing.']);
     }
 
+  const watch = (
+    down: string[],
+    steps: string[],
+    end: { text?: string; completed?: boolean } = {},
+    outage = true,
+  ) =>
+    fixture(
+      async (tools, emit) => {
+        for (const action of steps) await call(tools, 'apps', { action, args: {} }).catch(() => {});
+        if (end.text || end.completed)
+          await call(tools, 'send_message', {
+            text: end.text ?? '',
+            intent: 'final',
+            ...(end.completed ? { scheduleCompleted: true } : {}),
+          });
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: end.text || end.completed ? '' : 'NO_REPLY' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        integration: async (action, _args, _signal, admit) => {
+          await admit?.(false, !action.includes('SEND'));
+          if (down[0] === action) {
+            down.shift();
+            throw new ScheduledAppReadError(`HTTP 502: ${action} is down.`, false, outage);
+          }
+          return { items: [] };
+        },
+      },
+    );
+  const mail = 'GMAIL_FETCH_EMAILS';
+  const calendar = 'GOOGLECALENDAR_EVENTS_LIST';
+  for (const steps of [
+    [mail, calendar],
+    [calendar, mail],
+  ]) {
+    const silent = await watch([mail], steps);
+    assert.equal(silent.result.status, 'failed');
+    assert.equal(silent.result.failure, 'unknown');
+    assert.match(silent.result.error ?? '', /GMAIL_FETCH_EMAILS is down/);
+    assert.deepEqual(silent.replies, []);
+  }
+  for (const run of [
+    await watch([mail], [mail, calendar, mail]),
+    await watch([mail], [mail, calendar], { text: 'Synthetic partial briefing.' }),
+    await watch([mail], [mail, calendar], { completed: true }),
+    await watch([mail], [mail, calendar, 'SLACK_SEND_MESSAGE']),
+    await watch([mail], [mail, calendar], {}, false),
+  ])
+    assert.equal(run.result.status, 'succeeded');
+
   const searchedAgain = await briefing({ SEARCH_TOOLS: 'once' }, [
     'SEARCH_TOOLS',
     'SEARCH_TOOLS',

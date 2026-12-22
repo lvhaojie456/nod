@@ -305,6 +305,7 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
           },
         };
     }
+    if (then && gmailCheck.text.includes('Keep the result quiet.')) return { text: 'NO_REPLY' };
     if (!requestCalls.some((part) => part.name === 'send_message'))
       return {
         call: {

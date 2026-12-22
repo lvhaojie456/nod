@@ -40,6 +40,7 @@ test(
         [
           ['an app outage fails a run that read nothing', false, false],
           ['a later app read delivers the run despite an app outage', false, false, 'read'],
+          ['a quiet run says when an app outage left it incomplete', false, true, 'read'],
         ],
       ],
     ] as const) {
@@ -78,7 +79,7 @@ test(
           const { runs } = await history();
           assert.equal(runs.length, 1);
           const [run] = runs;
-          const read = then === 'read';
+          const read = then === 'read' && !quiet;
           assert.equal(run!.status, fallback || read ? 'succeeded' : 'failed');
           if (fallback || read) {
             assert.equal(run!.error, null);
@@ -116,7 +117,9 @@ test(
             browser_completed: fallback,
           });
         });
-      const failed = cases.filter(([, fallback, , then]) => !fallback && then !== 'read').length;
+      const failed = cases.filter(
+        ([, fallback, quiet, then]) => !fallback && (quiet || then !== 'read'),
+      ).length;
       assert.deepEqual(await nod.violations({ failed }), []);
     }
   },

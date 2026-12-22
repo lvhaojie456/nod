@@ -265,9 +265,11 @@ export interface IntegrationBackoff {
 }
 export class ScheduledAppReadError extends Error {
   readonly refused: boolean;
-  constructor(message: string, refused = true) {
+  readonly outage: boolean;
+  constructor(message: string, refused = true, outage = false) {
     super(message);
     this.refused = refused;
+    this.outage = outage;
   }
 }
 export function integrationResultSucceeded(action: string, value: unknown): boolean {
