@@ -4537,6 +4537,8 @@ test('memory v2 action-ledger drops values that hold a secret', () => {
     `npm_${mixed.slice(0, 36)}`,
     `123456789:AA${mixed.slice(0, 33)}`,
     'DE89 3704 0044 0532 0130 00',
+    `NOD_OWNER_KEY=${'fixture'.repeat(3)}`,
+    '8111 1111 1111 1112',
   ];
   for (const secret of secrets) {
     const ledger = buildActionLedger(undefined, [

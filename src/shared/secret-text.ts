@@ -7,7 +7,7 @@ import {
 
 const hidden = '[redacted]';
 const secretNames =
-  'password|passwd|pwd|passphrase|secret|clientsecret|authorization|proxyauthorization|cookie|setcookie|apikey|xapikey|xauthtoken|xcsrftoken|csrftoken|sessiontoken|accesskey|privatekey|signingkey|masterkey|vaultkey|token|accesstoken|refreshtoken|idtoken|bottoken|credential|credentials|otp|otpcode|verificationcode|totp|totpsecret|cvv|cvc|pan|cardnumber';
+  'password|passwd|pwd|passphrase|secret|clientsecret|authorization|proxyauthorization|cookie|setcookie|apikey|xapikey|xauthtoken|xcsrftoken|csrftoken|sessiontoken|accesskey|ownerkey|privatekey|signingkey|masterkey|vaultkey|token|accesstoken|refreshtoken|idtoken|bottoken|credential|credentials|otp|otpcode|verificationcode|totp|totpsecret|cvv|cvc|pan|cardnumber';
 const secretKey = new RegExp(`^(?:${secretNames})$`, 'i');
 const secretSuffix = new RegExp(
   `(?:${secretNames
@@ -179,9 +179,11 @@ function cardIssuer(digits: string) {
   );
 }
 
+const cardShape = (digits: string) => digits.length >= 13 && digits.length <= 19 && luhn(digits);
+
 export function cardNumber(candidate: string) {
   const digits = candidate.replace(/\D/g, '');
-  return digits.length >= 13 && digits.length <= 19 && cardIssuer(digits) && luhn(digits);
+  return cardShape(digits) && cardIssuer(digits);
 }
 
 function mod97(value: string) {
@@ -201,7 +203,7 @@ export function iban(candidate: string) {
   );
 }
 
-export function holdsCard(text: string) {
+export function holdsCard(text: string, isCard = cardNumber) {
   for (const [run] of text.matchAll(/\d+(?:[\s-]+\d+)*/g)) {
     const groups = run.split(/[\s-]+/);
     for (let start = 0; start < groups.length; start++) {
@@ -209,7 +211,7 @@ export function holdsCard(text: string) {
       for (let end = start; end < groups.length; end++) {
         digits += groups[end];
         if (digits.length > 19) break;
-        if (cardNumber(digits)) return true;
+        if (isCard(digits)) return true;
       }
     }
   }
@@ -237,7 +239,7 @@ export function holdsSecret(text: string) {
     (value) =>
       statedSecret.test(value) ||
       awsSecret.test(value) ||
-      holdsCard(value) ||
+      holdsCard(value, cardShape) ||
       holdsIban(value) ||
       secretTextSpans(value).length > 0,
   );
