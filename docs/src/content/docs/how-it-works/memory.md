@@ -66,7 +66,7 @@ flowchart TD
   rank --> answer[Pi answers, streaming as it writes]:::go
 ```
 
-Nod compiles a deterministic recall plan with no model calls. It extracts entities, IDs, dates and keywords from the current request and recent owner messages, scores existing notes (boosting confirmed entries and restriction or correction notes), and runs parallel relevance and newest-first update-check queries against conversation history using reciprocal rank fusion. Every recalled message carries its `occurredAt` timestamp, and messages surfaced by the recency pass are marked `updateCheck`.
+Nod compiles a deterministic recall plan with no model calls. It extracts entities, IDs, dates and keywords from the current request and recent owner messages, scores existing notes (boosting confirmed entries and restriction or correction notes), and runs parallel relevance and newest-first update-check queries against conversation history using reciprocal rank fusion. IDs, amounts, dates and email addresses match only on their exact text, so `$500` never counts as `€500`. Up to half of the recalled messages are kept for the newest matches, so many older messages about a topic can't push out a later correction. Every recalled message carries its `occurredAt` timestamp, and messages surfaced by the recency pass are marked `updateCheck`.
 
 Words are split by script, so languages written without spaces work too. A word that few notes contain counts for more, which lets short words such as "TV" find their note. In a message over 200 characters, Nod also ranks notes and searches for the last question and the closing sentence on their own, so the surrounding text doesn't hide what the owner asks.
 

@@ -3380,6 +3380,21 @@ test(
       for (let run = 0; run < 50; run++)
         assert.deepEqual(await counted.prepare({ ...context, prompt }), found);
     }
+    const plans = Array.from({ length: 48 }, (_, index) =>
+      index % 2 ? `We painted fence ${index}.` : `The orchid canyon trip, stop ${index}.`,
+    );
+    const corrected = 'The orchid trip is cancelled.';
+    for (const [index, text] of [...plans, corrected, 'Buy orchid soil.'].entries())
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,$4)",
+        [randomUUID(), active, text, new Date(Date.UTC(2026, 0, 4, 0, index))],
+      );
+    for (const prompt of ['orchid canyon?', `${'The orchid canyon. '.repeat(20)}orchid canyon?`]) {
+      const found = await counted.prepare({ ...context, prompt });
+      assert.ok(found);
+      assert.ok(found.messages.some(({ text }) => text === corrected));
+      assert.ok(found.messages.length <= 30);
+    }
     await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [active]);
     const afterReset = await memory.view();
     assert.equal(
@@ -4103,6 +4118,39 @@ test('memory recall finds a note by short words, in any script and wherever a lo
     if (!brief?.facts.some((fact) => fact.path === `about/${slug}`)) missed.push(slug);
   }
   assert.deepEqual(missed, []);
+});
+
+test('memory recall tells apart IDs, amounts and addresses that differ by one character', () => {
+  const note = (text: string, day: number, entities: string[] = []) => ({
+    path: `projects/note-${day}`,
+    text,
+    status: 'stated' as const,
+    updated: new Date(Date.UTC(2026, 0, day)).toISOString(),
+    sources: [],
+    fact: { entities },
+  });
+  for (const [asked, right, wrong] of [
+    ['$500', 'Budget is $500.', 'Budget is €500.'],
+    ['$500', 'Budget is $500.', 'Budget is $500.75.'],
+    ['AB-123-X', 'Order AB-123-X is late.', 'Order AB-123-Y is late.'],
+    ['AB-123', 'Order AB-123 is late.', 'Order AB-123-Y is late.'],
+    ['2026-03-01', 'Due 2026-03-01.', 'Due 2026-03-010.'],
+    ['ana@example.test', 'Ask ana@example.test.', 'Ask ana@example.test.invalid.'],
+    ['Leo', 'Leo likes tea.', 'Leonard likes tea.'],
+  ]) {
+    const prompt = `What about ${asked}, please?`;
+    const { entities } = compileRecallPlan(prompt, []);
+    assert.ok(entities.includes(asked), asked);
+    for (const facts of [[], [wrong.split(' ').at(-1)!.slice(0, -1)]]) {
+      const [first] = scoreNotesDeterministic(
+        [note(wrong, 9, facts), note(right, 1)] as never,
+        entities,
+        [],
+        'recall',
+      );
+      assert.equal(first?.text, right, `${asked} ${wrong}`);
+    }
+  }
 });
 
 test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and includes prompt rule', () => {

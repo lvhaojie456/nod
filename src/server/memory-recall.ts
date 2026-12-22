@@ -147,6 +147,23 @@ function selectionText(value: string, limit: number) {
 
 const tokenize = (text: string) => words(text).filter((word) => !stopwords.has(word));
 const phrase = (text: string) => ` ${words(text).join(' ')} `;
+const exactText = /[@$€£#]|\d-|-\d/;
+
+function mention(entity: string) {
+  if (!exactText.test(entity)) {
+    const wanted = phrase(entity);
+    return (_: string, spoken: string) => Boolean(wanted.trim()) && spoken.includes(wanted);
+  }
+  const wanted = entity.toLowerCase();
+  const literal = new RegExp(
+    `${/^[\p{L}\p{N}]/u.test(wanted) ? '(?<![\\p{L}\\p{N}][-.]?)' : ''}${wanted.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')}(?![-.,]?[\\p{L}\\p{N}])`,
+    'u',
+  );
+  return (text: string) => {
+    const lower = text.toLowerCase();
+    return lower.includes(wanted) && literal.test(lower);
+  };
+}
 
 function requestParts(prompt: string) {
   if (prompt.length <= queryChars) return [prompt];
@@ -168,7 +185,7 @@ export function extractRecallEntities(text: string): string[] {
   )) {
     found.add(m[0]);
   }
-  for (const m of text.matchAll(/[$€£]\d[\d,.]*/g)) {
+  for (const m of text.matchAll(/[$€£]\d(?:[\d,.]*\d)?/g)) {
     found.add(m[0]);
   }
   for (const m of text.matchAll(/"([^"]{2,60})"/g)) {
@@ -312,12 +329,13 @@ export function scoreNotesDeterministic(
   mode: 'personalize' | 'recall' | 'aggregate',
 ): MemoryNote[] {
   const lowerEntities = entities.map((e) => e.toLowerCase());
-  const phrases = entities.map(phrase).filter((entity) => entity.trim());
+  const mentions = entities.map((entity) => ({ entity, in: mention(entity) }));
   const terms = new Set(keywords);
   const limit = mode === 'aggregate' ? 100 : 12;
   const frequency = new Map<string, number>();
   const matched = notes.map((note) => {
-    const tokens = words(`${note.path} ${note.text}`);
+    const text = `${note.path} ${note.text}`;
+    const tokens = words(text);
     const hits = new Map<string, number>();
     for (const token of new Set(tokens)) {
       for (let end = token.length; end > 0; end--) {
@@ -328,21 +346,29 @@ export function scoreNotesDeterministic(
       }
     }
     for (const term of hits.keys()) frequency.set(term, (frequency.get(term) ?? 0) + 1);
-    return { note, text: ` ${tokens.join(' ')} `, hits };
+    return { note, text, spoken: ` ${tokens.join(' ')} `, hits };
   });
   const rarity = (term: string) =>
     Math.log(1 + notes.length / frequency.get(term)!) / Math.log(1 + notes.length);
   const scored = matched
-    .map(({ note, text, hits }) => {
-      const factEntities = (note.fact?.entities ?? []).map(phrase);
+    .map(({ note, text, spoken, hits }) => {
+      const factEntities = (note.fact?.entities ?? []).map((fact) => ({
+        text: fact,
+        spoken: phrase(fact),
+        in: mention(fact),
+      }));
       let score = 0;
       let entityHit = false;
-      for (const entity of phrases) {
-        if (text.includes(entity)) {
+      for (const { entity, in: mentioned } of mentions) {
+        if (mentioned(text, spoken)) {
           score += 6;
           entityHit = true;
         }
-        if (factEntities.some((fact) => fact.includes(entity) || entity.includes(fact))) {
+        if (
+          factEntities.some(
+            (fact) => mentioned(fact.text, fact.spoken) || fact.in(entity, phrase(entity)),
+          )
+        ) {
           score += 5;
           entityHit = true;
         }
@@ -350,10 +376,7 @@ export function scoreNotesDeterministic(
       if (note.fact?.occurredOn && lowerEntities.some((e) => e.includes(note.fact!.occurredOn!))) {
         score += 4;
       }
-      for (const term of terms) {
-        const hit = hits.get(term);
-        if (hit) score += hit * rarity(term);
-      }
+      for (const [term, hit] of hits) score += hit * rarity(term);
       if ((entityHit || hits.size) && restrictionNotePattern.test(note.text)) {
         score += 4;
       }
@@ -364,7 +387,7 @@ export function scoreNotesDeterministic(
         score += hits.size || entityHit ? 3 : 1;
       }
       if (note.status === 'stated' && score > 0) score += 1;
-      return { note, score };
+      return { note, score: Math.round(score * 1e6) };
     })
     .filter((item) => item.score > 0)
     .toSorted((a, b) => b.score - a.score || b.note.updated.localeCompare(a.note.updated))
@@ -451,7 +474,8 @@ export function createMemoryRecall(options: {
     const searches: MemoryBrief['searches'] = [];
     let truncated = false;
     const maxMessages = plan.mode === 'aggregate' ? 100 : 30;
-    const names = (plan.focus.at(0)?.entities ?? []).map(phrase);
+    const names = (plan.focus.at(0)?.entities ?? []).map(mention);
+    const newest = new Set<string>();
 
     const ingest = (
       query: string,
@@ -468,8 +492,8 @@ export function createMemoryRecall(options: {
           if (isUpdateCheck) existing.message.updateCheck = true;
           return;
         }
-        const text = names.length ? phrase(message.text) : '';
-        const entityBoost = names.some((name) => text.includes(name)) ? 0.01 : 0;
+        const spoken = names.length ? phrase(message.text) : '';
+        const entityBoost = names.some((named) => named(message.text, spoken)) ? 0.01 : 0;
         const occurredAt = message.created_at.toISOString();
         fused.set(message.id, {
           score: rrf + entityBoost,
@@ -518,6 +542,8 @@ export function createMemoryRecall(options: {
       }
       if (updateResult) {
         ingest(plan.updateQuery, updateResult, true);
+        for (const { id, match } of updateResult.messages)
+          if (match && fused.has(id) && newest.size < maxMessages / 2) newest.add(id);
       }
     }
 
@@ -525,7 +551,10 @@ export function createMemoryRecall(options: {
       (a, b) => b.score - a.score || b.message.at.localeCompare(a.message.at),
     );
     if (sorted.length > maxMessages) truncated = true;
-    const candidates = sorted.slice(0, maxMessages).map((item) => item.message);
+    const messages = sorted.map((item) => item.message);
+    const kept = new Set(messages.filter(({ id }) => newest.has(id)));
+    for (const message of messages) if (kept.size < maxMessages) kept.add(message);
+    const candidates = messages.filter((message) => kept.has(message));
     if (!facts.length && !candidates.length && !precheck) return;
     signal.throwIfAborted();
     return {
