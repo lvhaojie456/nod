@@ -37,8 +37,11 @@ export function useHistoryEntry<T extends object>(
         else latest.current.show(null);
       }
     };
-    if (open) {
-      if (here()) current.current = keyHere();
+    if (latest.current.detail) {
+      const key = keyHere();
+      if (key && !entries.current.has(key))
+        entries.current.set(key, { path: window.location.pathname, detail: latest.current.detail });
+      if (here()) current.current = key;
       else enter();
     }
     window.addEventListener('popstate', update);

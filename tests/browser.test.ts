@@ -11766,8 +11766,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(opened, ['synthetic-source-message']);
         assert.equal(document.querySelector('.memory-panel'), null);
         open = true;
+        const entered = window.history.length;
         await act(async () => renderSettings());
         await settle();
+        assert.equal(window.history.length, entered);
         assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
         await click(document.querySelector('.memory-detail .memory-back'));
         assert.equal(document.querySelector('.memory-search input').value, 'Source');
