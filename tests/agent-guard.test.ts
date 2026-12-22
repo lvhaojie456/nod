@@ -5289,6 +5289,13 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     async (tools, emit) => {
       observedPrompts++;
       if (observedPrompts === 1) {
+        await assert.rejects(
+          call(tools, 'nod', {
+            action: 'schedule_record_observation',
+            args: { status: 'verified' },
+          }),
+          /needs \{status, sourceUrl, value, summary\}/,
+        );
         await call(tools, 'nod', {
           action: 'schedule_record_observation',
           args: {

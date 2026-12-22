@@ -271,7 +271,8 @@ function parsePriorLedger(previousSummary?: string): Ledger {
     if (line.startsWith('- decision: ')) remember(ledger, 'decisions', line.slice(12));
     for (const kind of csvKinds)
       if (line.startsWith(`${kind}: `))
-        for (const item of line.slice(kind.length + 2).split('; ')) remember(ledger, kind, item);
+        for (const item of line.slice(kind.length + 2).split(/; |, (?!\d{4}(?:[;,]|$))/))
+          remember(ledger, kind, item);
   }
   return ledger;
 }

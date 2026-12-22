@@ -4608,6 +4608,20 @@ test('memory v2 action-ledger loads summaries saved before it existed', () => {
   assert.equal(buildActionLedger(summary, []), '');
   assert.equal(boundPreviousSummary(summary), summary);
   assert.equal(attachActionLedger(summary, ''), summary);
+
+  const people = Array.from({ length: 20 }, (_, index) => `owner: person${index}@example.com`);
+  const commas = [
+    'Synthetic prose.',
+    '<action-ledger>',
+    'ids: INV-1001, INV-1002',
+    'dates: December 21, 2026, 2026-12-22, December 23, 2026',
+    `recipients: ${people.join(', ')}`,
+    '</action-ledger>',
+  ].join('\n');
+  const upgraded = buildActionLedger(commas, [ledgerPrompt('Invoice INV-1003 is due.')]);
+  assert.ok(upgraded.includes('ids: INV-1001; INV-1002; INV-1003'));
+  assert.ok(upgraded.includes('dates: December 21, 2026; 2026-12-22; December 23, 2026'));
+  assert.ok(upgraded.includes(`recipients: ${people.join('; ')}`));
 });
 
 test('memory v2 action-ledger preserves earlier decisions and actions across successive compactions', () => {
