@@ -40,6 +40,7 @@ import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { actionLink, paymentExplanation, paymentInvitation } from './communication.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
+import { waitingNotices } from '../shared/waiting-notices.ts';
 import { withoutSchemaPatterns } from '../shared/json-schema.ts';
 import type { Turn } from './turn.ts';
 import type { FlightOption, FlightSearch } from '../ports/flights.ts';
@@ -1357,7 +1358,7 @@ export function nodTools(
   };
   const link = async (url: unknown, text: unknown) => {
     await pause('question', actionLink(url, text));
-    return 'Waiting for the user to sign in.';
+    return waitingNotices.signIn;
   };
   let typedPage = '';
   let typedAddress = '';
@@ -1408,7 +1409,7 @@ export function nodTools(
     signal.throwIfAborted();
     differ.reset();
     await pause('browser', instruction);
-    return 'The browser is in chat. Wait for the user to return control.';
+    return waitingNotices.browser;
   };
   const observed = (
     step: { action: string; text?: string; key?: string; full?: boolean },
@@ -1787,7 +1788,7 @@ export function nodTools(
           multiple: p.multiple ?? false,
         });
         await pause('question', text, choices, { presentation: visual });
-        return 'Waiting for the user to choose.';
+        return waitingNotices.choice;
       }
       const choices = p.choices
         ? answerChoicesSchema.parse({
@@ -1799,7 +1800,7 @@ export function nodTools(
           })
         : undefined;
       await pause('question', text, choices);
-      return 'Waiting for the user to reply.';
+      return waitingNotices.reply;
     }),
     bind(toolDefinitions.react_to_message, async (p) => {
       if (p.reaction !== null && !isMessageReaction(p.reaction))
@@ -1914,7 +1915,7 @@ export function nodTools(
           ? paymentInvitation(result.url, result.question, result.action)
           : paymentExplanation(result.question),
       );
-      return 'Waiting for private payment approval.';
+      return waitingNotices.payment;
     }),
     ...(context.localFiles
       ? [
@@ -2044,7 +2045,9 @@ export function nodTools(
         if (p.action !== 'schedule_record_observation')
           return confirm(await context.manage(p.action, p.args));
         if (!Value.Check(scheduleObservation, p.args))
-          return 'schedule_record_observation needs {status, sourceUrl, value, summary}; value is null when unavailable.';
+          throw new Error(
+            'schedule_record_observation needs {status, sourceUrl, value, summary}; value is null when unavailable.',
+          );
         return context.manage(p.action, p.args);
       }),
       eager: Boolean(context.spendingLimitReached),
