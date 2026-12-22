@@ -3199,6 +3199,21 @@ test(
       assert.equal(found.includes(hiddenId), false);
       assert.deepEqual(new Set(found), new Set(records.map((record) => record.id)));
     }
+    const wide = await search({ query: 'Maple fair', order: 'relevance' }, 40);
+    const rest = await search({
+      query: 'Maple fair',
+      order: 'relevance',
+      cursor: wide.nextCursor!,
+    });
+    const matched = [wide, rest].map(({ messages }) =>
+      messages.filter(({ match }) => match).map(({ id }) => id),
+    );
+    assert.deepEqual(
+      matched.map(({ length }) => length),
+      [40, 5],
+    );
+    assert.equal(rest.complete, true);
+    assert.equal(new Set(matched.flat()).size, 45);
     await assert.rejects(search({ query: 'Maple', cursor: other.id }), /cursor/);
     await assert.rejects(search({ query: 'Maple', before: old.id }), /unavailable/);
     await assert.rejects(search({ around: other.id }), /unavailable/);
@@ -3298,7 +3313,7 @@ test(
     );
     const validRecordIds = new Set<string>(records.map((record) => record.id));
     const forbiddenIds = new Set<string>([other.id, old.id, hiddenId]);
-    assert.ok(brief.messages.filter((message) => validRecordIds.has(message.id)).length > 1);
+    assert.ok(brief.messages.filter((message) => validRecordIds.has(message.id)).length >= 40);
     assert.ok(brief.messages.every((message) => !forbiddenIds.has(message.id)));
     const serialized = JSON.stringify(brief);
     assert.ok(!serialized.includes(privateDetail));
