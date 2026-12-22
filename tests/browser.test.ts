@@ -4887,6 +4887,18 @@ describe('native browser controls', { concurrency: 3 }, () => {
           selector: `@${nested}`,
         });
         assert.equal(inner.navigates, undefined);
+        for (const [id, away] of [
+          ['page', true],
+          ['delete', undefined],
+        ] as const) {
+          await computer.act('links', {
+            action: 'evaluate',
+            script: `document.querySelector('#${id}').focus()`,
+          });
+          const pressed = await computer.currentPage('links', { action: 'press', key: 'Space' });
+          assert.equal(pressed.controls?.[0]?.role, 'link');
+          assert.equal(pressed.navigates, away);
+        }
         const row = await computer.currentPage('links', { action: 'click', selector: '#delete' });
         assert.deepEqual(row.controls?.slice(0, 3), [
           { role: 'link', name: 'Delete' },

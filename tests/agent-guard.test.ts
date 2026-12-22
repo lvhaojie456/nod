@@ -2767,6 +2767,7 @@ test('browser checks retain successful named checkbox choices only on their page
 
 test('a link skips the check only when the browser reports its address, and an option never skips it', async () => {
   const seen: string[] = [];
+  let focused = '';
   const url = 'https://example.com/results';
   const areas = [
     { role: 'group', name: 'Actions' },
@@ -2805,10 +2806,14 @@ test('a link skips the check only when the browser reports its address, and an o
     async (tools) => {
       for (const selector of pages.keys())
         await call(tools, 'browser', { action: 'click', selector });
+      for (const selector of ['@link', '@script-link', '@row-link']) {
+        focused = selector;
+        await call(tools, 'browser', { action: 'press', key: 'Space' });
+      }
     },
     {
       browserStep: async ({ step }) => {
-        seen.push(step.selector ?? '');
+        seen.push(step.selector ?? `${step.action} ${focused}`);
         return 'run';
       },
     },
@@ -2817,7 +2822,7 @@ test('a link skips the check only when the browser reports its address, and an o
         currentPage: async (_id, step) => ({
           origin: 'https://example.com',
           url,
-          ...pages.get(step?.selector ?? ''),
+          ...pages.get(step?.selector ?? focused),
         }),
         act: async () => ({ url, text: 'Synthetic page' }),
       }),
@@ -2832,6 +2837,8 @@ test('a link skips the check only when the browser reports its address, and an o
     '@area-option',
     '@row-link',
     '@button',
+    'press @script-link',
+    'press @row-link',
   ]);
 });
 
