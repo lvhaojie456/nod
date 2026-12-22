@@ -1415,9 +1415,10 @@ export function createAgentRuntime(dependencies: {
                 reportedReadResult = succeeded;
               },
             );
-            if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
-            if (ranAsRead && (reportedReadResult ?? integrationResultSucceeded(action, result)))
-              appReadSucceeded = true;
+            if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
+              if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
+              if (ranAsRead) appReadSucceeded = true;
+            }
             return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {

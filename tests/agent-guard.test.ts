@@ -4777,7 +4777,7 @@ test('delegated tool failure limits do not stop the parent or carry into another
 
 test('a scheduled run fails when no app read worked and succeeds once one did', async () => {
   const briefing = (
-    failing: Record<string, boolean | 'once'>,
+    failing: Record<string, boolean | 'once' | 'then rejected' | 'rejected'>,
     steps: string[],
     end: 'final' | 'completed' | 'plain' = 'final',
     overrides: Partial<RuntimeContext> = { background: true, scheduledRun: true },
@@ -4819,7 +4819,10 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
           const key = action === 'CONNECTED_MCP_CALL' ? String(args.tool) : action;
           await admit?.(false, !key.includes('SEND'));
           const refused = failing[key];
+          if (refused === 'rejected')
+            return { status: 'rejected', code: 'invalid_search_arguments', message: 'No request.' };
           if (refused === 'once') delete failing[key];
+          if (refused === 'then rejected') failing[key] = 'rejected';
           if (refused !== undefined)
             throw new ScheduledAppReadError(
               `HTTP 401: Synthetic ${key} sign-in expired.`,
@@ -4868,6 +4871,7 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
 
   for (const [failing, steps, cause] of [
     [{ SEARCH_TOOLS: false }, ['SEARCH_TOOLS', 'SLACK_SEND_MESSAGE'], /SEARCH_TOOLS/],
+    [{ SEARCH_TOOLS: 'then rejected' }, ['SEARCH_TOOLS', 'SEARCH_TOOLS'], /SEARCH_TOOLS/],
     [
       { SEARCH_TOOLS: 'once', GMAIL_FETCH_EMAILS: false },
       ['SEARCH_TOOLS', 'GMAIL_FETCH_EMAILS', 'SEARCH_TOOLS'],

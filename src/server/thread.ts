@@ -2053,7 +2053,8 @@ async function failTurn(
   const acted = Boolean(turn.outside_action && work && !turn.task_id);
   const advice = [
     next,
-    acted && 'It had already done something outside Nod, so check that before you run it again.',
+    acted &&
+      'It may already have done something outside Nod, so check that before you run it again.',
   ]
     .filter(Boolean)
     .join(' ');

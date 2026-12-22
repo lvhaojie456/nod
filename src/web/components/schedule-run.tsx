@@ -176,7 +176,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
           {needsInstruction && ' Review and save the complete instruction in Scheduled.'}
           {alternative ? ` ${alternative}` : ''}
           {run.acted &&
-            ' It had already done something outside Nod, so check that before you run it again.'}
+            ' It may already have done something outside Nod, so check that before you run it again.'}
           {late ? ` Tried at ${time(run.startedAt)}, when Nod was running again.` : ''}
         </p>
       ) : (
