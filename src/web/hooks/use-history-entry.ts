@@ -1,23 +1,56 @@
 import { useEffect, useRef } from 'react';
+import { arrivedByLink } from '../lib/navigation';
 
-export function useHistoryEntry(id: string, open: boolean, onBack: () => void) {
-  const latest = useRef({ open, onBack });
-  latest.current = { open, onBack };
+const keyHere = (): string => window.history.state?.nodEntry ?? '';
+
+export function useHistoryEntry<T extends object>(
+  detail: T | null,
+  show: (detail: T | null) => void,
+) {
+  const latest = useRef({ detail, show });
+  latest.current = { detail, show };
+  const entries = useRef(new Map<string, { path: string; detail: T }>());
+  const current = useRef('');
+  const open = detail !== null;
   useEffect(() => {
-    if (!open) return;
-    const entered = () => window.history.state?.nodEntry === id;
-    if (!entered()) window.history.pushState({ nodEntry: id }, '');
-    const path = window.location.pathname;
-    let inside = true;
-    const update = () => {
-      const left = inside && !entered();
-      inside = entered();
-      if (left && window.location.pathname === path) latest.current.onBack();
+    const here = () => {
+      const entry = entries.current.get(keyHere());
+      return entry?.path === window.location.pathname ? entry : undefined;
     };
+    const enter = () => {
+      if (!latest.current.detail) return;
+      current.current = crypto.randomUUID();
+      entries.current.set(current.current, {
+        path: window.location.pathname,
+        detail: latest.current.detail,
+      });
+      window.history.pushState({ nodEntry: current.current }, '');
+    };
+    const update = () => {
+      const entry = here();
+      if (entry) {
+        if (keyHere() === current.current) return;
+        current.current = keyHere();
+        latest.current.show(entry.detail);
+      } else if (open && entries.current.get(current.current)?.path === window.location.pathname) {
+        if (arrivedByLink()) enter();
+        else latest.current.show(null);
+      }
+    };
+    if (open) {
+      if (here()) current.current = keyHere();
+      else enter();
+    }
     window.addEventListener('popstate', update);
     return () => {
       window.removeEventListener('popstate', update);
-      if (!latest.current.open && entered()) window.history.back();
+      if (!open || latest.current.detail) return;
+      if (current.current && keyHere() === current.current) window.history.back();
+      current.current = '';
     };
-  }, [id, open]);
+  }, [open]);
+  useEffect(() => {
+    const entry = entries.current.get(current.current);
+    if (entry && detail) entry.detail = detail;
+  });
 }

@@ -11597,7 +11597,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
       });
       for (const name of ['Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement',
-        'HTMLButtonElement', 'Event', 'CustomEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
+        'HTMLButtonElement', 'Event', 'CustomEvent', 'PopStateEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
@@ -11607,6 +11607,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
         locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
@@ -11732,7 +11733,27 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           assert.equal(scroll.scrollTop, 0);
           await traverse(leave);
           assertReturned();
+          await traverse(() => window.history.forward());
+          assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+          await traverse(() => window.history.back());
+          assertReturned();
         }
+        const visit = async path => {
+          await act(async () => navigate(path));
+          await settle();
+        };
+        await click(lastRow());
+        const path = window.location.pathname;
+        await visit('/settings/general');
+        await visit(path);
+        await traverse(() => window.history.back());
+        assertReturned();
+        await traverse(() => window.history.back());
+        assert.equal(window.location.pathname, '/settings/general');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+        await traverse(() => window.history.back());
+        assertReturned();
         await click(lastRow());
         await editNote('Synthetic edit before Back');
         await traverse(() => window.history.back());

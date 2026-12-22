@@ -1905,10 +1905,17 @@ export function Memory({
     });
     return () => cancelAnimationFrame(frame);
   }, [opened, locked, panel]);
-  useHistoryEntry(`memory-${section}`, pageMode, () => {
-    if (!locked) return back();
-    window.history.forward();
-    confirmNavigation(back);
+  useHistoryEntry<MemoryNavigationState>(pageMode ? { stage, query, selection } : null, (shown) => {
+    if (!shown) {
+      if (!locked) return back();
+      window.history.forward();
+      confirmNavigation(back);
+    } else if (!locked) {
+      setBrowsing(true);
+      setStage(shown.stage);
+      setQuery(shown.query);
+      setChosen(shown.selection);
+    }
   });
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
