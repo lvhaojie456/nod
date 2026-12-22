@@ -11603,6 +11603,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       window.HTMLElement.prototype.getClientRects = function() { return [{ top: 0, bottom: 40, left: 0, right: 640 }]; };
       window.HTMLElement.prototype.scrollTo = function() {};
+      document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
@@ -11708,6 +11709,36 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => renderSettings());
         await settle();
         await click(document.querySelector('.memory-detail .memory-back'));
+        const scroll = document.querySelector('.settings-scroll');
+        const lastRow = () => [...document.querySelectorAll('.memory-row')].at(-1);
+        const traverse = async action => {
+          await act(async () => {
+            const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+            action();
+            await popped;
+          });
+          await settle();
+        };
+        const assertReturned = () => {
+          assert.equal(document.querySelector('.memory-detail'), null);
+          assert.equal(scroll.scrollTop, 400);
+          assert.equal(document.activeElement, lastRow());
+        };
+        scroll.scrollTop = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        for (const leave of [() => document.querySelector('.memory-detail .memory-back').click(),
+          () => window.history.back()]) {
+          await click(lastRow());
+          assert.equal(scroll.scrollTop, 0);
+          await traverse(leave);
+          assertReturned();
+        }
+        await click(lastRow());
+        await editNote('Synthetic edit before Back');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic edit before Back');
+        await traverse(() => button('Discard', document.querySelector('.settings-review-dialog')).click());
+        assertReturned();
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
         await click(button('View message'));
