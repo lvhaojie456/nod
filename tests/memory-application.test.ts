@@ -3320,6 +3320,66 @@ test(
     const changed = await memory.read({ path: 'about/amber' });
     assert.ok('sources' in changed);
     assert.equal(changed.sources[0].text, null);
+    const earlier = [
+      { id: randomUUID(), text: 'The locker hint is the postcode of Lyon.' },
+      { id: randomUUID(), text: 'The sofa boxes went to the attic.' },
+    ];
+    const chatter = Array.from({ length: 60 }, (_, index) => ({
+      id: randomUUID(),
+      text: `We painted the hallway and moved boxes, round ${index}.`,
+    }));
+    const secret = { id: randomUUID(), text: 'The locker hint card is 4242 4242 4242 4242.' };
+    for (const [index, record] of [...earlier, ...chatter, secret].entries())
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,$4)",
+        [record.id, active, record.text, new Date(Date.UTC(2026, 0, 3, 0, index))],
+      );
+    await pool.query('UPDATE messages SET text=$1 WHERE id=ANY($2)', [
+      'The locker hint is private.',
+      [other.id, old.id, hiddenId],
+    ]);
+    await memory.edit((tree) => {
+      const locker = entry({ slug: 'locker', text: 'The locker is on floor two.' });
+      tree.entries.push(
+        locker,
+        entry({ slug: 'locker-expired', text: 'The locker is rented.', expires: '2020-01-01' }),
+      );
+      tree.archive.push({
+        ...locker,
+        slug: 'locker-old',
+        archived: when,
+        reason: 'superseded',
+      });
+    });
+    let ranked = 0;
+    const counted = createMemoryRecall({
+      pool: {
+        query: (sql: string, values: unknown[]) => {
+          if (sql.includes('row_number()')) ranked++;
+          return pool.query(sql, values);
+        },
+      } as never,
+      ownerId: 'owner-a',
+      memory,
+    });
+    const chat = 'We painted the hallway and moved some boxes. '.repeat(20);
+    for (const [prompt, expected] of [
+      [`${chat}What is the locker hint?`, earlier[0]],
+      [`${chat}What is the locker hint? ${chat}`, earlier[0]],
+      ['Where did we move the sofa boxes?', earlier[1]],
+      ['How many sofa boxes did we move in total?', earlier[1]],
+    ] as const) {
+      ranked = 0;
+      const found = await counted.prepare({ ...context, prompt });
+      assert.ok(found);
+      assert.ok(found.messages.some((message) => message.id === expected.id));
+      assert.equal(ranked, found.searches.length);
+      assert.ok(found.messages.every(({ id }) => !forbiddenIds.has(id) && id !== secret.id));
+      assert.ok(found.facts.every((fact) => !/locker-(?:expired|old)/.test(fact.path)));
+      if (expected === earlier[0]) assert.equal(found.facts[0]?.path, 'about/locker');
+      for (let run = 0; run < 50; run++)
+        assert.deepEqual(await counted.prepare({ ...context, prompt }), found);
+    }
     await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [active]);
     const afterReset = await memory.view();
     assert.equal(
@@ -3983,6 +4043,66 @@ test('memory v2 approach A compiles multi-query recall plans, ranks restriction 
   assert.ok(brief);
   assert.ok(brief.searches.some((s) => s.query.startsWith('[newest] ')));
   assert.ok(brief.messages.some((m) => m.updateCheck === true && Boolean(m.occurredAt)));
+});
+
+test('memory recall finds a note by short words, in any script and wherever a long message asks for it', async () => {
+  const chat = 'Yesterday we painted the hallway and moved some boxes downstairs before lunch. ';
+  const cases = [
+    ['tv', 'The TV is a 55 inch model.', 'Which TV do I have?'],
+    ['gp', 'GP is Dr. Klein.', 'who is my gp'],
+    ['wife', 'Wife is called Marta.', "What's my wife's name?"],
+    ['dogs', 'Has two dogs, Rex and Pip.', 'What is my dog called?'],
+    ['leo', 'Leo was born on 2019-04-02.', 'How old is Leo?'],
+    ['flight', 'Mi vuelo sale el viernes.', '¿Cuándo sale mi vuelo?'],
+    ['garage', 'Die Garage ist im Hof.', 'Wo ist die Garage?'],
+    ['allergy', '我对花生过敏', '我对什么过敏？'],
+    ['work', '会社は渋谷にあります', '会社はどこですか？'],
+    ['mother', '어머니는 부산에 사신다', '어머니는 어디에 사셔?'],
+    ['name', 'मेरे कुत्ते का नाम शेरू है', 'मेरे कुत्ते का नाम क्या है?'],
+    ['peanuts', 'ฉันแพ้ถั่วลิสง', 'ฉันแพ้อะไร'],
+    ['plumber', 'The plumber is Ruiz.', `${chat.repeat(20)}who is our plumber again?`],
+    ['vet', 'The vet is Dr. Okafor.', `Who is our vet? ${chat.repeat(20)}`],
+    [
+      'router',
+      'Router hint is cake.',
+      `${chat.repeat(9)}What is the router hint? ${chat.repeat(9)}`,
+    ],
+  ];
+  const note = (slug: string, text: string, day: number) => ({
+    path: `about/${slug}`,
+    text,
+    status: 'stated',
+    updated: new Date(Date.UTC(2026, 0, day)).toISOString(),
+    sources: [],
+  });
+  const notes = [
+    ...cases.map(([slug, text]) => note(slug, text, 1)),
+    ...Array.from({ length: 40 }, (_, index) =>
+      note(
+        `other-${index}`,
+        index % 2
+          ? 'Moved boxes downstairs before the hallway was painted.'
+          : 'Shows two documents after work and a shower.',
+        2 + index,
+      ),
+    ),
+  ];
+  const recall = createMemoryRecall({
+    pool: { query: async () => ({ rows: [] }) } as never,
+    ownerId: 'owner-1',
+    memory: { view: async () => ({ notes }) } as never,
+  });
+  const missed: string[] = [];
+  for (const [slug, , prompt] of cases) {
+    const brief = await recall.prepare({
+      prompt,
+      history: [],
+      signal: new AbortController().signal,
+      timeZone: 'Europe/Madrid',
+    } as never);
+    if (!brief?.facts.some((fact) => fact.path === `about/${slug}`)) missed.push(slug);
+  }
+  assert.deepEqual(missed, []);
 });
 
 test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and includes prompt rule', () => {
