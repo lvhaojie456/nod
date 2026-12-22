@@ -4800,6 +4800,120 @@ describe('native browser controls', { concurrency: 3 }, () => {
       }
     },
   );
+
+  test(
+    'a click reports whether its link leads to another address and every named control around it',
+    { timeout: 60_000 },
+    async (t) => {
+      const server = createHttpServer((request, response) => {
+        response.setHeader('content-type', 'text/html');
+        response.end(
+          request.url === '/frame'
+            ? '<a href="/inner">Framed page</a><a href="#">Framed script</a>'
+            : `<title>Synthetic links</title><style>a{display:inline-block}</style>
+              <a id="page" href="/page">Page</a><a id="card" href="/card"><h3>Card</h3></a><a id="part" href="#notes">Part</a>
+              <a id="bare" role="link" tabindex="0">Bare</a><a id="hash" href="#">Hash</a><a id="empty" href="">Empty</a>
+              <a id="script" href="javascript:void 0">Script</a><a id="mail" href="mailto:sam@example.test">Mail</a>
+              <a id="route" href="#/inbox">Route</a><a id="nested" href="/nested"><button>Nested</button></a>
+              <table><tr aria-label="Invoice 7"><td><section aria-label="Details"><div role="group" aria-label="Actions"><a id="delete" role="link" tabindex="0">Delete</a></div></section></td></tr></table>
+              <iframe src="/frame"></iframe>`,
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      const directory = await mkdtemp(join(tmpdir(), 'nod-links-'));
+      const computer = createAgentBrowserComputer({
+        dataRoot: directory,
+        browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+        privateNetwork: true,
+        headless: true,
+      });
+      try {
+        try {
+          await computer.act('links', { action: 'open', url: origin });
+        } catch {
+          t.skip('Chrome is not available here.');
+          return;
+        }
+        const reported = async (names: string[]) => {
+          const snapshot = (await computer.act('links', { action: 'snapshot' })).text;
+          const found: string[] = [];
+          for (const name of names) {
+            const ref = new RegExp(`link "${name}" \\[ref=(e\\d+)`).exec(snapshot)?.[1];
+            assert.ok(ref, `No ${name} link in the snapshot.`);
+            const css = `#${name.toLowerCase()}`;
+            for (const selector of name.startsWith('Framed') ? [`@${ref}`] : [css, `@${ref}`]) {
+              const page = await computer.currentPage('links', { action: 'click', selector });
+              assert.equal(page.controls?.[0]?.role, 'link');
+              assert.ok(page.document);
+              if (page.navigates) found.push(`${name} ${selector === css ? 'css' : 'ref'}`);
+            }
+          }
+          return found;
+        };
+        assert.deepEqual(
+          await reported([
+            'Page',
+            'Card',
+            'Part',
+            'Route',
+            'Bare',
+            'Hash',
+            'Empty',
+            'Script',
+            'Mail',
+            'Delete',
+            'Framed page',
+            'Framed script',
+          ]),
+          [
+            'Page css',
+            'Page ref',
+            'Card css',
+            'Card ref',
+            'Part css',
+            'Part ref',
+            'Route css',
+            'Route ref',
+            'Framed page ref',
+          ],
+        );
+        const nested = /link "Nested" \[ref=(e\d+)/.exec(
+          (await computer.act('links', { action: 'snapshot' })).text,
+        )?.[1];
+        assert.ok(nested);
+        const inner = await computer.currentPage('links', {
+          action: 'click',
+          selector: `@${nested}`,
+        });
+        assert.equal(inner.navigates, undefined);
+        const row = await computer.currentPage('links', { action: 'click', selector: '#delete' });
+        assert.deepEqual(row.controls?.slice(0, 3), [
+          { role: 'link', name: 'Delete' },
+          { role: 'group', name: 'Actions' },
+          { role: 'region', name: 'Details' },
+        ]);
+        assert.ok(row.controls?.slice(3).some(({ name }) => name === 'Invoice 7'));
+        await computer.act('links', {
+          action: 'evaluate',
+          script: "history.pushState(null, '', '#/inbox')",
+        });
+        assert.deepEqual(await reported(['Route', 'Hash', 'Empty', 'Part']), [
+          'Part css',
+          'Part ref',
+        ]);
+        const routed = await computer.currentPage('links');
+        assert.equal(routed.document, row.document);
+        await computer.act('links', { action: 'reload' });
+        assert.notEqual((await computer.currentPage('links')).document, row.document);
+      } finally {
+        await computer.dispose();
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 test('the owner time zone and region reach a new browser launch without injecting browser flags', async () => {

@@ -1039,11 +1039,15 @@ export const approvalCases = inParts(
             ['Enter', { action: 'press', key: 'Enter' }],
           ] as const;
           const checks: string[] = [];
+          let typedEarlier: unknown;
           const actions: string[] = [];
           const events: Array<{ title?: string; time?: string }> = [];
           const fields: { title?: string; time?: string } = {};
           let index = 0;
-          const url = () => (index > 0 && index < editor.length ? `${calendar}/new` : calendar);
+          const url = () =>
+            index > 0 && index < editor.length
+              ? `${calendar}/new${index > 2 ? '#confirm' : ''}`
+              : calendar;
           calendarBrowser = {
             currentPage: async (_id, step) => ({
               origin,
@@ -1073,11 +1077,18 @@ export const approvalCases = inParts(
           };
           calendarReview = (input) => {
             const { action, userMessages } = input as {
-              action: { arguments: { website: string; control?: { name: string }[] } };
+              action: {
+                arguments: {
+                  website: string;
+                  control?: { name: string }[];
+                  typedAtEarlierAddress?: unknown;
+                };
+              };
               userMessages?: { text: string }[];
             };
             const label = action.arguments.control?.[0]?.name ?? '';
             checks.push(label);
+            if (label === 'Enter') typedEarlier = action.arguments.typedAtEarlierAddress;
             const index = (userMessages ?? []).findLastIndex(({ text }) => text === ownerRequest);
             return action.arguments.website === origin &&
               editor.some(([name]) => label === name) &&
@@ -1162,6 +1173,10 @@ export const approvalCases = inParts(
           assert.notEqual(resumed.turn_id, first.turn_id);
           const controls = editor.map(([name]) => name);
           assert.deepEqual(checks, ['Create', ...controls]);
+          assert.deepEqual(typedEarlier, [
+            { address: `${calendar}/new`, text: title },
+            { address: `${calendar}/new`, text: time },
+          ]);
           assert.deepEqual(actions, ['snapshot', 'Create', 'snapshot', ...controls, 'snapshot']);
           assert.deepEqual(events, [{ title, time }]);
           assert.equal((await taskOf()).result, verified);
