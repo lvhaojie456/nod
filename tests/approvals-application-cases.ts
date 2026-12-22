@@ -2458,6 +2458,31 @@ export const approvalCases = inParts(
                 { ...entry.step, expectOrigin: page.origin, expectUrl: page.url },
               ]);
             }
+            const nearest = [
+              { role: 'link', name: 'Delete' },
+              { role: 'group', name: 'Actions' },
+              { role: 'region', name: 'Details' },
+            ];
+            const all = [...nearest, { role: 'row', name: 'Invoice 7' }];
+            page = { origin: page.origin, url: page.url, controls: nearest };
+            const clicked = seen.filter((step) => step.action === 'click').length;
+            const saved = await propose('click', { selector: '#delete' }, 'browser');
+            const [older] = await approvalsFor(saved);
+            assert.deepEqual(older.args.control, nearest);
+            page = { ...page, controls: all };
+            const late = await request('POST', '/api/messages', {
+              text: 'Yes',
+              replyToMessageId: older.confirmation_message_id,
+              approvalAnswer: { approvalId: older.id, approved: true },
+            });
+            assert.equal(late.statusCode, 200, late.body);
+            await waitFor(late.json().turnId, 'succeeded');
+            assert.equal((await approvalsFor(saved))[0].status, 'expired');
+            assert.equal(seen.filter((step) => step.action === 'click').length, clicked);
+            const again = await propose('click', { selector: '#delete' }, 'browser');
+            const [fresh] = await approvalsFor(again);
+            assert.equal(fresh.status, 'pending');
+            assert.deepEqual(fresh.args.control, all);
             page = { origin: page.origin, url: page.url, controls, submits: 'unknown' };
             for (const args of [{ selector: '#owner-approved' }, { x: 0.5, y: 0.5 }]) {
               const text = `Click the synthetic owner-approved control ${randomUUID()}`;
