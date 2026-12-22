@@ -4858,6 +4858,28 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
       if (end === 'final') assert.deepEqual(partial.replies, ['Synthetic briefing.']);
     }
 
+  const searchedAgain = await briefing({ SEARCH_TOOLS: 'once' }, [
+    'SEARCH_TOOLS',
+    'SEARCH_TOOLS',
+    'SLACK_SEND_MESSAGE',
+  ]);
+  assert.equal(searchedAgain.result.status, 'succeeded');
+  assert.deepEqual(searchedAgain.replies, ['Synthetic briefing.']);
+
+  for (const [failing, steps, cause] of [
+    [{ SEARCH_TOOLS: false }, ['SEARCH_TOOLS', 'SLACK_SEND_MESSAGE'], /SEARCH_TOOLS/],
+    [
+      { SEARCH_TOOLS: 'once', GMAIL_FETCH_EMAILS: false },
+      ['SEARCH_TOOLS', 'GMAIL_FETCH_EMAILS', 'SEARCH_TOOLS'],
+      /GMAIL_FETCH_EMAILS/,
+    ],
+  ] as const) {
+    const unread = await briefing({ ...failing }, [...steps]);
+    assert.equal(unread.result.status, 'failed');
+    assert.match(unread.result.error ?? '', cause);
+    assert.deepEqual(unread.replies, []);
+  }
+
   for (const steps of [
     ['GMAIL_FETCH_EMAILS', 'usage'],
     ['usage', 'GMAIL_FETCH_EMAILS'],

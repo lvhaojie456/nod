@@ -492,9 +492,10 @@ export function createAgentRuntime(dependencies: {
     let modelIncomplete: 'output' | 'context' | undefined;
     let scheduledReadFailure: string | undefined;
     let appReadFailure: string | undefined;
+    let appSearchFailure: string | undefined;
     let appReadSucceeded = false;
     const scheduleBlocked = () =>
-      scheduledReadFailure ?? (appReadSucceeded ? undefined : appReadFailure);
+      scheduledReadFailure ?? (appReadSucceeded ? undefined : (appReadFailure ?? appSearchFailure));
     let otherToolSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
@@ -1091,6 +1092,8 @@ export function createAgentRuntime(dependencies: {
               scheduledReadFailure = failure;
               otherToolSucceeded = false;
               scheduleCompleted = false;
+            } else if ((params as { action?: unknown } | null)?.action === 'SEARCH_TOOLS') {
+              appSearchFailure = failure;
             } else {
               appReadFailure ??= failure;
             }
@@ -1412,6 +1415,7 @@ export function createAgentRuntime(dependencies: {
                 reportedReadResult = succeeded;
               },
             );
+            if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
             if (ranAsRead && (reportedReadResult ?? integrationResultSucceeded(action, result)))
               appReadSucceeded = true;
             return result;
